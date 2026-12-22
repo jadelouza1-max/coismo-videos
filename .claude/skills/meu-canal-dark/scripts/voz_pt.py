@@ -189,6 +189,7 @@ def falar_google(textos, voz, vel, tmp, beats):
                 break
             except Exception as e:  # noqa: BLE001
                 erro = str(e).replace(chave, "***")[:300]
+                print("RECUSA %s %s: %s" % (quem, modelo, erro))
         else:
             raise RuntimeError(erro)
         d = base64.b64decode(x.output_audio.data)
