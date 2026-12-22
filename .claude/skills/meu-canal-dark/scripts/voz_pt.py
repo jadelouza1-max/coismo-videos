@@ -25,14 +25,20 @@ import numpy as np
 RAIZ = os.getcwd()
 if not os.path.exists(os.path.join(RAIZ, "make_video.py")):
     sys.exit("Rode este comando de dentro da pasta do town-story-engine (a que tem make_video.py).")
-sys.path[:0] = [os.path.join(RAIZ, "audio_tools"), os.path.join(RAIZ, "bounce", "tools")]
+sys.path[:0] = [RAIZ, os.path.join(RAIZ, "audio_tools"), os.path.join(RAIZ, "bounce", "tools")]
 SR = 48000
 PAUSA = 0.14           # silêncio entre frases (s)
 # direção de cada frase: (ritmo %, tom Hz) somados ao ritmo do episódio
 TONS = {"normal": (0, 0), "gancho": (8, 14), "susto": (12, 26), "empolgada": (6, 12), "fofoca": (0, -8),
-        "suspense": (-14, -4), "virada": (-2, 8)}
+        "suspense": (-14, -4), "virada": (-2, 8), "triste": (-8, -10)}
 APELIDOS = {"francisca": "pt-BR-FranciscaNeural", "antonio": "pt-BR-AntonioNeural"}
-VOZ = {"edge": "pt-BR-FranciscaNeural", "kokoro": "pf_dora"}
+GOOGLE = {"kore": "Kore", "aoede": "Aoede", "puck": "Puck"}      # vozes do Google AI Studio aprovadas pela Jade
+ESTILO = {"normal": "natural, próxima, como quem conta uma história para uma amiga",
+          "gancho": "chocada e empolgada, abertura de vídeo viral, ritmo rápido",
+          "susto": "susto, reação rápida e intensa", "empolgada": "muito empolgada e persuasiva, ritmo rápido",
+          "fofoca": "contando fofoca, quase rindo", "suspense": "baixando a voz, suspense, pausa antes do final",
+          "virada": "revelação, séria e envolvente", "triste": "doce, magoada, disfarçando a tristeza"}
+VOZ = {"edge": "pt-BR-FranciscaNeural", "kokoro": "pf_dora", "google": "kore"}
 
 
 def peso(tok):
@@ -144,6 +150,105 @@ def falar_kokoro(textos, voz, vel, tmp, beats):
     return saida
 
 
+def falar_google(textos, voz, vel, tmp, beats):
+    """Vozes do Google AI Studio (Gemini TTS). Uma tomada por voz com todas as falas dela, cortada depois:
+    a conta gratuita permite só 10 gravações por dia por modelo. Tudo fica em cache."""
+    import base64
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    import narrate as N
+    import settings
+    from google import genai
+    # sem chave local, vai um valor falso: na nuvem, o proxy põe a chave salva em Network secrets
+    chave = settings.key("GEMINI_API_KEY") or "chave-no-proxy"
+    cli = genai.Client(api_key=chave, http_options={"api_version": "v1beta", "timeout": 170000,
+                                                    "retry_options": {"attempts": 1}})
+    cache = os.path.join(tmp, "google")
+    os.makedirs(cache, exist_ok=True)
+    grupos = {}
+    for i, b in enumerate(beats):
+        if b.get("tom", "normal") not in ESTILO:
+            sys.exit("beat %d: tom %r não existe. Use: %s" % (i, b["tom"], ", ".join(ESTILO)))
+        grupos.setdefault(GOOGLE.get(b.get("quem", ""), GOOGLE.get(voz, voz)), []).append(i)
+
+    def tomada(quem):
+        partes = [(textos[i], "português do Brasil, sotaque brasileiro natural; " +
+                   beats[i].get("estilo", ESTILO[beats[i].get("tom", "normal")])) for i in grupos[quem]]
+        arq = os.path.join(cache, quem + "_" + hashlib.sha1(json.dumps(partes).encode()).hexdigest()[:12] + ".wav")
+        if os.path.exists(arq):
+            return arq
+        erro = ""
+        for modelo in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"):
+            try:
+                x = cli.interactions.create(
+                    model=modelo, response_format={"type": "audio"},
+                    input=[{"type": "text", "text": t + " <short pause> ",
+                            "annotations": [{"type": "speech_metadata", "style": e}]} for t, e in partes],
+                    generation_config={"speech_config": [{"voice": quem}]})
+                print("%s: %d falas em uma tomada (%s)" % (quem, len(partes), modelo))
+                break
+            except Exception as e:  # noqa: BLE001
+                erro = str(e).replace(chave, "***")[:300]
+        else:
+            raise RuntimeError(erro)
+        d = base64.b64decode(x.output_audio.data)
+        fmt = [] if d[:4] == b"RIFF" else ["-f", "s16le", "-ar", "24000", "-ac", "1"]
+        subprocess.run(["ffmpeg", "-v", "error", "-y"] + fmt + ["-i", "-", arq], input=d, check=True)
+        return arq
+
+    with ThreadPoolExecutor(3) as ex:
+        arqs = dict(zip(grupos, ex.map(tomada, grupos)))
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    from faster_whisper import WhisperModel
+    ouvido = WhisperModel("small", device="cpu", compute_type="int8")
+    saida, erradas = [None] * len(textos), []
+    for quem, idx in grupos.items():
+        a = ler(arqs[quem], "atempo=%.3f" % vel)
+        dur = len(a) / SR
+        toks = [(i, t) for i in idx for t in textos[i].split()]
+        pcm = np.interp(np.arange(0, len(a), 3), np.arange(len(a)), a).astype(np.float32)      # 48k -> 16k
+        segs, _ = ouvido.transcribe(pcm, language="pt", word_timestamps=True)
+        marcas = [(w.word, w.start, w.end) for s in segs for w in s.words]
+        T = [None] * len(toks)
+        sm = difflib.SequenceMatcher(None, [norma(t) for _, t in toks], [norma(m[0]) for m in marcas], autojunk=False)
+        for p, q, n in sm.get_matching_blocks():
+            for k in range(n):
+                T[p + k] = [marcas[q + k][1], marcas[q + k][2]]
+        achou = {i: [t is not None for (j, _), t in zip(toks, T) if j == i] for i in idx}
+        for i in idx:
+            if sum(achou[i]) < 0.6 * len(achou[i]):
+                erradas.append('CONFERIR beat %d "%s": só reconheci %d de %d palavras'
+                               % (i, textos[i], sum(achou[i]), len(achou[i])))
+        T = N.fill(T, [t for _, t in toks], dur)
+        # corta no ponto mais silencioso entre a última palavra de uma fala e a primeira da seguinte
+        h = SR // 100
+        rms = np.array([np.sqrt(np.mean(a[k:k + h] ** 2)) for k in range(0, len(a) - h, h)])
+        rms = np.convolve(rms, np.ones(9) / 9, "same")
+        lim = {i: [min(k for k, (j, _) in enumerate(toks) if j == i), max(k for k, (j, _) in enumerate(toks) if j == i)]
+               for i in idx}
+        cortes = [0]
+        for x1, x2 in zip(idx, idx[1:]):
+            k0 = int(max(0, T[lim[x1][1]][0] + 0.1) * 100)
+            k1 = int(min(dur, T[lim[x2][0]][1] - 0.05) * 100)
+            k1 = max(k0 + 1, min(k1, len(rms)))
+            cortes.append((k0 + int(np.argmin(rms[k0:k1]))) * h)
+        cortes.append(len(a))
+        for n, i in enumerate(idx):
+            c0, bruto = cortes[n], a[cortes[n]:cortes[n + 1]]
+            pico = np.abs(bruto) > 0.012
+            ini = max(0, int(np.argmax(pico)) - int(0.03 * SR)) if pico.any() else 0
+            fim = len(bruto) - (max(0, int(np.argmax(pico[::-1])) - int(0.06 * SR)) if pico.any() else 0)
+            v, off = bruto[ini:fim], (c0 + ini) / SR
+            d = len(v) / SR
+            Ti = [[min(max(0.0, t[0] - off), d), min(max(0.02, t[1] - off), d)] for t in T[lim[i][0]:lim[i][1] + 1]]
+            saida[i] = (v, Ti)
+    print("\n".join(erradas) or "todas as falas conferidas pela transcrição")
+    return saida
+
+
+FALAR = {"edge": falar_edge, "kokoro": falar_kokoro, "google": falar_google}
+
+
 def cmd_voz(o):
     import narrate as N
     N.weight = peso
@@ -154,12 +259,12 @@ def cmd_voz(o):
     os.makedirs(A, exist_ok=True)
     motores = ["edge", "kokoro"] if o.motor == "auto" else [o.motor]
     if o.voz:                                  # a voz escolhida já diz qual é o motor
-        motores = ["edge"] if "Neural" in APELIDOS.get(o.voz, o.voz) else ["kokoro"]
+        motores = ["google"] if o.voz in GOOGLE else ["edge"] if "Neural" in APELIDOS.get(o.voz, o.voz) else ["kokoro"]
     partes = None
     for m in motores:
         voz = APELIDOS.get(o.voz, o.voz) or VOZ[m]
         try:
-            partes = (falar_edge if m == "edge" else falar_kokoro)(textos, voz, o.velocidade, A, beats)
+            partes = FALAR[m](textos, voz, o.velocidade, A, beats)
             break
         except Exception as e:  # noqa: BLE001  (tenta o próximo motor)
             print("a voz %s não funcionou: %s" % (m, str(e)[:160]))
@@ -217,7 +322,7 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["voz", "conferir"])
     ap.add_argument("nome")
     ap.add_argument("--voz")
-    ap.add_argument("--motor", choices=["auto", "edge", "kokoro"], default="auto")
+    ap.add_argument("--motor", choices=["auto", "edge", "kokoro", "google"], default="auto")
     ap.add_argument("--velocidade", type=float, default=1.1)
     ap.add_argument("--segundos", type=float, default=0, help="duração máxima; acelera até 1,25x")
     o = ap.parse_args()

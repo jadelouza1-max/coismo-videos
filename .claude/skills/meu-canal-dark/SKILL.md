@@ -85,7 +85,10 @@ fala, rode de novo.
 
 | voz | como é |
 |---|---|
-| `francisca` | mulher, Microsoft, precisa de internet; padrão, aprovada pela Jade; legenda no tempo exato |
+| `kore` | mulher, Google AI Studio; narradora do canal, aprovada pela Jade |
+| `aoede` | mulher, Google AI Studio; personagens femininas, aprovada pela Jade |
+| `puck` | homem, Google AI Studio; personagens masculinos, aprovado pela Jade |
+| `francisca` | mulher, Microsoft, precisa de internet; reserva sem chave, aprovada pela Jade; legenda no tempo exato |
 | `antonio` | homem, Microsoft, aprovado pela Jade |
 | `pf_dora` | mulher, offline; reserva automática; legenda com tempo aproximado |
 | `pm_alex` | homem, offline |
@@ -96,7 +99,17 @@ Troque a voz do episódio com `--voz <nome>`.
 persuasiva. No `plan.json`, dê a cada beat um `"tom"`: `gancho` (abertura), `susto` (queda, impacto), `empolgada`,
 `fofoca` (confidência), `suspense` (antes da virada), `virada`, `normal`. Alterne, porque tudo empolgado também cansa.
 Use `"quem": "antonio"` para outro personagem falar; frases curtas de diálogo funcionam melhor que narração dividida.
-O tom e a troca de voz só funcionam com as vozes da Microsoft.
+O tom e a troca de voz funcionam com as vozes do Google e da Microsoft; não misture as duas no mesmo episódio.
+O tom `triste` serve para fala magoada ou disfarçada. Com o Google, `"estilo"` no beat descreve a atuação em palavras.
+
+**Vozes do Google** (`--voz kore --velocidade 1.05`) precisam de uma chave do Google AI Studio: na nuvem, em Network
+secrets (host `generativelanguage.googleapis.com`, header `x-goog-api-key`); no computador, `GEMINI_API_KEY` em
+`keys.env`. Nunca peça a chave no chat. A conta gratuita permite 10 gravações por dia por modelo, por isso o script
+grava uma tomada por voz (até 3 por episódio) e guarda em cache: mudar uma frase regrava só a voz que a fala.
+Se aparecer `CONFERIR beat N`, ouça ou transcreva esse trecho antes de renderizar.
+
+**Continuidade:** quem afundou continua afundado nas cenas seguintes. O 4º número de `place` é a profundidade inicial
+(0.6 canela, 1.0 joelho, 2.0 cintura, 3.8 pescoço). Use `"belly": false` no plano para afundar sem engordar.
 
 Corrija o `plan.json` até as duas conferências darem zero problemas.
 
