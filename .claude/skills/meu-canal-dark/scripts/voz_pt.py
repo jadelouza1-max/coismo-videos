@@ -72,7 +72,8 @@ def falar_edge(textos, voz, vel, tmp):
 
     async def um(texto, destino):
         marcas = []
-        c = edge_tts.Communicate(texto, voz, rate="%+d%%" % round((vel - 1) * 100), boundary="WordBoundary")
+        c = edge_tts.Communicate(texto, voz, rate="%+d%%" % round((vel - 1) * 100), boundary="WordBoundary",
+                                 proxy=os.environ.get("HTTPS_PROXY"))
         with open(destino, "wb") as f:
             async for x in c.stream():
                 if x["type"] == "audio":
