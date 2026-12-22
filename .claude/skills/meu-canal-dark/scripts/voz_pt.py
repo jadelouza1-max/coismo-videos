@@ -32,7 +32,7 @@ PAUSA = 0.14           # silêncio entre frases (s)
 TONS = {"normal": (0, 0), "gancho": (8, 14), "susto": (12, 26), "empolgada": (6, 12), "fofoca": (0, -8),
         "suspense": (-14, -4), "virada": (-2, 8), "triste": (-8, -10)}
 APELIDOS = {"francisca": "pt-BR-FranciscaNeural", "antonio": "pt-BR-AntonioNeural"}
-GOOGLE = {"kore": "Kore", "aoede": "Aoede", "puck": "Puck"}      # vozes do Google AI Studio aprovadas pela Jade
+GOOGLE = {"kore": "Kore", "aoede": "Aoede", "puck": "Puck", "charon": "Charon"}      # vozes do Google AI Studio aprovadas pela Jade
 ESTILO = {"normal": "natural, próxima, como quem conta uma história para uma amiga",
           "gancho": "chocada e empolgada, abertura de vídeo viral, ritmo rápido",
           "susto": "susto, reação rápida e intensa", "empolgada": "muito empolgada e persuasiva, ritmo rápido",
