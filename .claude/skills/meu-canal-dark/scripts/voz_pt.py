@@ -28,6 +28,10 @@ if not os.path.exists(os.path.join(RAIZ, "make_video.py")):
 sys.path[:0] = [os.path.join(RAIZ, "audio_tools"), os.path.join(RAIZ, "bounce", "tools")]
 SR = 48000
 PAUSA = 0.14           # silêncio entre frases (s)
+# direção de cada frase: (ritmo %, tom Hz) somados ao ritmo do episódio
+TONS = {"normal": (0, 0), "gancho": (8, 14), "susto": (12, 26), "empolgada": (6, 12), "fofoca": (0, -8),
+        "suspense": (-14, -4), "virada": (-2, 8)}
+APELIDOS = {"francisca": "pt-BR-FranciscaNeural", "antonio": "pt-BR-AntonioNeural"}
 VOZ = {"edge": "pt-BR-FranciscaNeural", "kokoro": "pf_dora"}
 
 
@@ -65,14 +69,14 @@ def gravar(caminho, a):
         w.writeframes((np.clip(a, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
-def falar_edge(textos, voz, vel, tmp):
+def falar_edge(textos, voz, vel, tmp, beats):
     """Voz da Microsoft: devolve o tempo exato de cada palavra."""
     import edge_tts
     import narrate as N
 
-    async def um(texto, destino):
+    async def um(texto, destino, quem, ritmo, tom):
         marcas = []
-        c = edge_tts.Communicate(texto, voz, rate="%+d%%" % round((vel - 1) * 100), boundary="WordBoundary",
+        c = edge_tts.Communicate(texto, quem, rate="%+d%%" % ritmo, pitch="%+dHz" % tom, boundary="WordBoundary",
                                  proxy=os.environ.get("HTTPS_PROXY"))
         with open(destino, "wb") as f:
             async for x in c.stream():
@@ -86,7 +90,12 @@ def falar_edge(textos, voz, vel, tmp):
     saida = []
     for i, texto in enumerate(textos):
         arq = os.path.join(tmp, "_f%d.mp3" % i)
-        marcas = asyncio.run(um(texto, arq))
+        b = beats[i]
+        if b.get("tom", "normal") not in TONS:
+            sys.exit("beat %d: tom %r não existe. Use: %s" % (i, b["tom"], ", ".join(TONS)))
+        dr, dt = TONS[b.get("tom", "normal")]
+        quem = APELIDOS.get(b.get("quem", ""), b.get("quem") or voz)
+        marcas = asyncio.run(um(texto, arq, quem, round((vel - 1) * 100) + dr, dt))
         a = ler(arq)
         os.remove(arq)
         if not marcas or len(a) < SR // 10:
@@ -104,7 +113,7 @@ def falar_edge(textos, voz, vel, tmp):
     return saida
 
 
-def falar_kokoro(textos, voz, vel, tmp):
+def falar_kokoro(textos, voz, vel, tmp, beats):
     """Voz offline: uma frase por vez, para o erro da legenda nunca passar de uma frase para outra."""
     from kokoro_onnx import Kokoro
     import make_voice as MV
@@ -139,17 +148,18 @@ def cmd_voz(o):
     import narrate as N
     N.weight = peso
     d = pasta(o.nome)
-    textos = [b["text"].strip() for b in plano(d)["beats"]]
+    beats = plano(d)["beats"]
+    textos = [b["text"].strip() for b in beats]
     A = os.path.join(d, "audio")
     os.makedirs(A, exist_ok=True)
     motores = ["edge", "kokoro"] if o.motor == "auto" else [o.motor]
     if o.voz:                                  # a voz escolhida já diz qual é o motor
-        motores = ["edge"] if "Neural" in o.voz else ["kokoro"]
+        motores = ["edge"] if "Neural" in APELIDOS.get(o.voz, o.voz) else ["kokoro"]
     partes = None
     for m in motores:
-        voz = o.voz or VOZ[m]
+        voz = APELIDOS.get(o.voz, o.voz) or VOZ[m]
         try:
-            partes = (falar_edge if m == "edge" else falar_kokoro)(textos, voz, o.velocidade, A)
+            partes = (falar_edge if m == "edge" else falar_kokoro)(textos, voz, o.velocidade, A, beats)
             break
         except Exception as e:  # noqa: BLE001  (tenta o próximo motor)
             print("a voz %s não funcionou: %s" % (m, str(e)[:160]))

@@ -85,12 +85,20 @@ fala, rode de novo.
 
 | voz | como é |
 |---|---|
-| `pt-BR-FranciscaNeural` | mulher, Microsoft, precisa de internet; padrão; legenda no tempo exato |
-| `pt-BR-AntonioNeural` | homem, Microsoft |
+| `francisca` | mulher, Microsoft, precisa de internet; padrão, aprovada pela Jade; legenda no tempo exato |
+| `antonio` | homem, Microsoft, aprovado pela Jade |
 | `pf_dora` | mulher, offline; reserva automática; legenda com tempo aproximado |
 | `pm_alex` | homem, offline |
 
-Troque com `--voz <nome>`. Corrija o `plan.json` até as duas conferências darem zero problemas.
+Troque a voz do episódio com `--voz <nome>`.
+
+**Dirija a narração.** A Jade reprovou voz lida no mesmo tom do começo ao fim: ela quer narradora empolgada e
+persuasiva. No `plan.json`, dê a cada beat um `"tom"`: `gancho` (abertura), `susto` (queda, impacto), `empolgada`,
+`fofoca` (confidência), `suspense` (antes da virada), `virada`, `normal`. Alterne, porque tudo empolgado também cansa.
+Use `"quem": "antonio"` para outro personagem falar; frases curtas de diálogo funcionam melhor que narração dividida.
+O tom e a troca de voz só funcionam com as vozes da Microsoft.
+
+Corrija o `plan.json` até as duas conferências darem zero problemas.
 
 ## 6. Vídeo
 
